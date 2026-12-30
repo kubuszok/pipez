@@ -15,7 +15,7 @@ val scala3 = "3.8.4"
 val scalas = List(scala213, scala3)
 val platforms = List(VirtualAxis.jvm, VirtualAxis.js, VirtualAxis.native)
 
-val hearth = "0.4.7-126-g8f6d644d-SNAPSHOT"
+val hearth = "0.4.7-129-gcbd6ac95-SNAPSHOT"
 val kindProjector = "0.13.4"
 val munit = "1.3.3"
 
@@ -130,10 +130,12 @@ val settings = Seq(
   )
 )
 
-// `@CrossMacroBundle` / `@CrossMacro` (the generated macro entry points) are macro annotations on Scala 2: the modules
-// declaring them need -Ymacro-annotations.
+// `@CrossMacroBundle` / `@CrossMacro` (the generated macro entry points) are macro annotations on Scala 2: the main
+// sources declaring them need -Ymacro-annotations. Tests do not, and with it scalac resolves a local case class that
+// shadows another local case class of an enclosing block to the outer one.
 val hearthMacroAnnotations = Seq(
-  scalacOptions ++= foldVersion(scalaVersion.value)(for3 = Seq.empty, for2_13 = Seq("-Ymacro-annotations"))
+  Compile / scalacOptions ++= foldVersion(scalaVersion.value)(for3 = Seq.empty, for2_13 = Seq("-Ymacro-annotations")),
+  Test / scalacOptions -= "-Ymacro-annotations"
 )
 
 val dependencies = Seq(

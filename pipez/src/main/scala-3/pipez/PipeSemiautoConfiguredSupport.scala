@@ -13,15 +13,12 @@ trait PipeSemiautoConfiguredSupport[Pipe[_, _]] {
   ): Pipe[In, Out] = CrossMacroBundle[PipezMacros](_.deriveDefault[Pipe, In, Out](pipeDerivation))
 
   /** Derives `Pipe[In, Out]` using provided settings */
-  // Not @CrossMacro: its parameter type is this trait's `Config` alias, which the generated implementation (in the
-  // companion object) does not see.
-  inline def derive[In, Out](
-      inline config: Config[In, Out]
-  )(using
+  @CrossMacro
+  def derive[In, Out](
+      config: Config[In, Out]
+  )(implicit
       pipeDerivation: PipeDerivation[Pipe]
-  ): Pipe[In, Out] = ${
-    pipez.internal.compiletime.PipezMacrosImpl3.deriveConfigured[Pipe, In, Out]('config)('pipeDerivation)
-  }
+  ): Pipe[In, Out] = CrossMacroBundle[PipezMacros](_.deriveConfigured[Pipe, In, Out](config)(pipeDerivation))
 
   /** Utility useful for providing configuration to macro.
     *

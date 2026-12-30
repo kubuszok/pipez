@@ -117,15 +117,3 @@ private[pipez] trait PipezMacrosPlatform { this: MacroCommonsScala3 =>
     result.asInstanceOf[Expr[P[In, Out]]]
   }
 }
-
-private[pipez] object PipezMacrosImpl3 {
-
-  def deriveConfigured[P[_, _], In, Out](
-      config: SQExpr[PipeDerivationConfig[P, In, Out]]
-  )(
-      pd: SQExpr[PipeDerivation[P]]
-  )(using q: Quotes, pType: SQType[P], inType: SQType[In], outType: SQType[Out]): SQExpr[P[In, Out]] =
-    new PipezMacrosImpl3[P, In, Out](q)(pType, inType, outType, pd)
-      .doDeriveConf(config)
-      .asInstanceOf[SQExpr[P[In, Out]]]
-}

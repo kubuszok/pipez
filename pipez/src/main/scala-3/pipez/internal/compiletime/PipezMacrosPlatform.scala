@@ -7,7 +7,7 @@ import scala.annotation.nowarn
 
 import scala.quoted.{Expr as SQExpr, Quotes, Type as SQType}
 
-final private[pipez] class PipezMacros[P[_, _], In0, Out0](q: Quotes)(
+final private[pipez] class PipezMacrosImpl3[P[_, _], In0, Out0](q: Quotes)(
     pipeTypeQ: SQType[P],
     inTypeQ: SQType[In0],
     outTypeQ: SQType[Out0],
@@ -95,17 +95,37 @@ final private[pipez] class PipezMacros[P[_, _], In0, Out0](q: Quotes)(
   }
 }
 
-private[pipez] object PipezMacros {
+private[pipez] trait PipezMacrosPlatform { this: MacroCommonsScala3 =>
 
-  def deriveDefault[P[_, _], In, Out](
-      pd: SQExpr[PipeDerivation[P]]
-  )(using q: Quotes, pType: SQType[P], inType: SQType[In], outType: SQType[Out]): SQExpr[P[In, Out]] =
-    new PipezMacros[P, In, Out](q)(pType, inType, outType, pd).doDeriveDef.asInstanceOf[SQExpr[P[In, Out]]]
+  // Pipez's derivation fixes the type class (and its Context/Result) for a whole expansion as type members, so each
+  // expansion builds its own cake on the same Quotes.
+  protected def derivePipe[P[_, _], In, Out](
+      pipeDerivation: Expr[PipeDerivation[P]],
+      config: Option[Expr[PipeDerivationConfig[P, In, Out]]]
+  )(implicit P: Type.Ctor2[P], In: Type[In], Out: Type[Out]): Expr[P[In, Out]] = {
+    val pipeType = P.asUntyped.asInstanceOf[quotes.reflect.TypeRepr].asType.asInstanceOf[SQType[P]]
+    val impl = new PipezMacrosImpl3[P, In, Out](quotes)(
+      pipeType,
+      In.asInstanceOf[SQType[In]],
+      Out.asInstanceOf[SQType[Out]],
+      pipeDerivation.asInstanceOf[SQExpr[PipeDerivation[P]]]
+    )
+    val result = config match {
+      case Some(cfg) => impl.doDeriveConf(cfg.asInstanceOf[impl.Expr[PipeDerivationConfig[P, In, Out]]])
+      case None      => impl.doDeriveDef
+    }
+    result.asInstanceOf[Expr[P[In, Out]]]
+  }
+}
+
+private[pipez] object PipezMacrosImpl3 {
 
   def deriveConfigured[P[_, _], In, Out](
       config: SQExpr[PipeDerivationConfig[P, In, Out]]
   )(
       pd: SQExpr[PipeDerivation[P]]
   )(using q: Quotes, pType: SQType[P], inType: SQType[In], outType: SQType[Out]): SQExpr[P[In, Out]] =
-    new PipezMacros[P, In, Out](q)(pType, inType, outType, pd).doDeriveConf(config).asInstanceOf[SQExpr[P[In, Out]]]
+    new PipezMacrosImpl3[P, In, Out](q)(pType, inType, outType, pd)
+      .doDeriveConf(config)
+      .asInstanceOf[SQExpr[P[In, Out]]]
 }

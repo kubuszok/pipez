@@ -1,5 +1,8 @@
 package pipez
 
+import hearth.{CrossMacro, CrossMacroBundle}
+import pipez.dsl.internal.DslMacros
+
 import scala.language.experimental.macros
 
 package object dsl {
@@ -10,32 +13,34 @@ package object dsl {
     @inline def convertInto[To](implicit convert: Converter[From, To]): To = convert.convert(from)
 
     /** Converts values without possibility to fail using provided configuration */
-    def convertInto[To](config: Converter.Config[From, To]): To = macro dsl.internal.Macros.deriveAndConvert[From, To]
+    @CrossMacro
+    def convertInto[To](config: Converter.Config[From, To]): To =
+      CrossMacroBundle[DslMacros](_.deriveAndConvert[From, To](from, config))
 
     /** Converts values with possibility to fail-fast using default configuration */
     @inline def parseFastInto[To](implicit parser: Parser[From, To]): Parser.ParsingResult[To] = parser.parseFast(from)
 
     /** Converts values with possibility to fail-fast using provided configuration */
-    def parseFastInto[To](
-        config: Parser.Config[From, To]
-    ): Parser.ParsingResult[To] = macro dsl.internal.Macros.deriveAndParseFast[From, To]
+    @CrossMacro
+    def parseFastInto[To](config: Parser.Config[From, To]): Parser.ParsingResult[To] =
+      CrossMacroBundle[DslMacros](_.deriveAndParseFast[From, To](from, config))
 
     /** Converts values with possibility to full-error-aggregation using default configuration */
     @inline def parseFullInto[To](implicit parser: Parser[From, To]): Parser.ParsingResult[To] = parser.parseFull(from)
 
     /** Converts values with possibility to full-error-aggregation using provided configuration */
-    def parseFullInto[To](
-        config: Parser.Config[From, To]
-    ): Parser.ParsingResult[To] = macro dsl.internal.Macros.deriveAndParseFull[From, To]
+    @CrossMacro
+    def parseFullInto[To](config: Parser.Config[From, To]): Parser.ParsingResult[To] =
+      CrossMacroBundle[DslMacros](_.deriveAndParseFull[From, To](from, config))
 
     /** Updates value with corresponding values from patch value using default configuration */
-    def patchWith[Patch](patch: Patch): From = macro dsl.internal.Macros.deriveAndPatch[From, Patch]
+    @CrossMacro
+    def patchWith[Patch](patch: Patch): From = CrossMacroBundle[DslMacros](_.deriveAndPatch[From, Patch](from, patch))
 
     /** Updates value with corresponding values from patch value using provided configuration */
-    def patchWith[Patch](
-        patch: Patch,
-        config: PatchApplier.Config[Patch, From]
-    ): From = macro dsl.internal.Macros.deriveAndPatchWithConfig[From, Patch]
+    @CrossMacro
+    def patchWith[Patch](patch: Patch, config: PatchApplier.Config[Patch, From]): From =
+      CrossMacroBundle[DslMacros](_.deriveAndPatchWithConfig[From, Patch](from, patch, config))
 
     @inline def __from: From = from
   }

@@ -1,14 +1,16 @@
 package pipez
 
-import scala.language.experimental.macros
+import hearth.{CrossMacro, CrossMacroBundle}
+import pipez.internal.compiletime.PipezMacros
 
 trait PipeSemiautoConfiguredSupport[Pipe[_, _]] {
 
+  @CrossMacro
   def derive[In, Out](
       config: PipeDerivationConfig[Pipe, In, Out]
   )(implicit
       pipeDerivation: PipeDerivation[Pipe]
-  ): Pipe[In, Out] = macro pipez.internal.compiletime.PipezMacro.deriveConfigured[Pipe, In, Out]
+  ): Pipe[In, Out] = CrossMacroBundle[PipezMacros](_.deriveConfigured[Pipe, In, Out](config)(pipeDerivation))
 
   object Config {
     def apply[In, Out]: Config[In, Out] = ???

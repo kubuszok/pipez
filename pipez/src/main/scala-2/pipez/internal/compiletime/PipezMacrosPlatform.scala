@@ -102,33 +102,19 @@ final private[pipez] class PipezMacrosImpl2[P[_, _], In0, Out0](val c: blackbox.
   }
 }
 
-final class PipezMacro(val c: blackbox.Context) {
+private[pipez] trait PipezMacrosPlatform { this: MacroCommonsScala2 =>
 
-  import c.universe.*
-
-  type ConstructorWeakTypeTag[F[_, _]] = WeakTypeTag[F[Any, Nothing]]
-
-  private def macros[P[_, _]: ConstructorWeakTypeTag, In: WeakTypeTag, Out: WeakTypeTag](
-      pipeDerivation: c.Expr[PipeDerivation[P]]
-  ) =
-    new PipezMacrosImpl2[P, In, Out](c)(
-      pipeTpe = c.weakTypeOf[P[Any, Nothing]].typeConstructor,
-      inTpe = c.weakTypeOf[In],
-      outTpe = c.weakTypeOf[Out],
-      pd = pipeDerivation
-    )
-
-  def deriveDefault[P[_, _]: ConstructorWeakTypeTag, In: WeakTypeTag, Out: WeakTypeTag](
-      pipeDerivation: c.Expr[PipeDerivation[P]]
-  ): c.Expr[P[In, Out]] =
-    macros[P, In, Out](pipeDerivation).doDeriveDef.asInstanceOf[c.Expr[P[In, Out]]]
-
-  def deriveConfigured[P[_, _]: ConstructorWeakTypeTag, In: WeakTypeTag, Out: WeakTypeTag](
-      config: c.Expr[PipeDerivationConfig[P, In, Out]]
-  )(
-      pipeDerivation: c.Expr[PipeDerivation[P]]
-  ): c.Expr[P[In, Out]] = {
-    val m = macros[P, In, Out](pipeDerivation)
-    m.doDeriveConf(config.asInstanceOf[m.c.Expr[PipeDerivationConfig[P, In, Out]]]).asInstanceOf[c.Expr[P[In, Out]]]
+  // Pipez's derivation fixes the type class (and its Context/Result) for a whole expansion as type members, so each
+  // expansion builds its own cake on the same context.
+  protected def derivePipe[P[_, _], In, Out](
+      pipeDerivation: Expr[PipeDerivation[P]],
+      config: Option[Expr[PipeDerivationConfig[P, In, Out]]]
+  )(implicit P: Type.Ctor2[P], In: Type[In], Out: Type[Out]): Expr[P[In, Out]] = {
+    val impl = new PipezMacrosImpl2[P, In, Out](c)(P.asUntyped, In.tpe, Out.tpe, pipeDerivation)
+    val result = config match {
+      case Some(cfg) => impl.doDeriveConf(cfg.asInstanceOf[impl.c.Expr[PipeDerivationConfig[P, In, Out]]])
+      case None      => impl.doDeriveDef
+    }
+    result.asInstanceOf[Expr[P[In, Out]]]
   }
 }

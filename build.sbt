@@ -15,7 +15,7 @@ val scala3 = "3.8.4"
 val scalas = List(scala213, scala3)
 val platforms = List(VirtualAxis.jvm, VirtualAxis.js, VirtualAxis.native)
 
-val hearth = "0.4.7"
+val hearth = "0.4.7-126-g8f6d644d-SNAPSHOT"
 val kindProjector = "0.13.4"
 val munit = "1.3.3"
 
@@ -130,6 +130,12 @@ val settings = Seq(
   )
 )
 
+// `@CrossMacroBundle` / `@CrossMacro` (the generated macro entry points) are macro annotations on Scala 2: the modules
+// declaring them need -Ymacro-annotations.
+val hearthMacroAnnotations = Seq(
+  scalacOptions ++= foldVersion(scalaVersion.value)(for3 = Seq.empty, for2_13 = Seq("-Ymacro-annotations"))
+)
+
 val dependencies = Seq(
   // sbt 2.0: %% is platform-aware (encodes Scala version + JS/Native suffix); %%% is gone.
   libraryDependencies ++= Seq(
@@ -191,7 +197,10 @@ val mimaSettings = Seq(
   mimaFailOnNoPrevious := true,
   mimaBinaryIssueFilters ++= Seq(
     // `pipez.internal.*` is macro-implementation detail, never part of the published API.
-    ProblemFilters.exclude[Problem]("pipez.internal.*")
+    ProblemFilters.exclude[Problem]("pipez.internal.*"),
+    // `pipez.dsl.internal.*` holds pipez-dsl's macro implementations, called only by the compiler while expanding
+    // the DSL's macros, never by compiled user code.
+    ProblemFilters.exclude[Problem]("pipez.dsl.internal.*")
   )
 )
 
@@ -235,6 +244,7 @@ lazy val pipez = projectMatrix
   )
   .settings(settings *)
   .settings(dependencies *)
+  .settings(hearthMacroAnnotations *)
   .settings(publishSettings *)
   .settings(mimaSettings *)
 
@@ -247,6 +257,7 @@ lazy val pipezDsl = projectMatrix
   )
   .settings(settings *)
   .settings(dependencies *)
+  .settings(hearthMacroAnnotations *)
   .settings(publishSettings *)
   .settings(mimaSettings *)
   .dependsOn(pipez % "compile->compile;test->test")

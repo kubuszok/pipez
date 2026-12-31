@@ -15,7 +15,7 @@ val scala3 = "3.8.4"
 val scalas = List(scala213, scala3)
 val platforms = List(VirtualAxis.jvm, VirtualAxis.js, VirtualAxis.native)
 
-val hearth = "0.4.7-135-g99314c20-SNAPSHOT"
+val hearth = "0.4.7-134-g5c2cd09f-SNAPSHOT"
 val kindProjector = "0.13.4"
 val munit = "1.3.3"
 

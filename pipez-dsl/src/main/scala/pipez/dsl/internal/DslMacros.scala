@@ -3,6 +3,10 @@ package pipez.dsl.internal
 import hearth.{CrossMacroBundle, MacroCommons}
 import pipez.dsl.{Converter, Parser, PatchApplier}
 
+/** `value.convertInto[To](config)` & co.: the derivation macros of `Converter`/`Parser`/`PatchApplier` read the config
+  * from the code the user wrote, so the extension methods forward it to them as written, instead of calling them with a
+  * config parameter.
+  */
 @CrossMacroBundle
 private[dsl] trait DslMacros { this: MacroCommons =>
 

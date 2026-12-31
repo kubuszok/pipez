@@ -2,6 +2,7 @@ package pipez.internal.compiletime
 
 import hearth.*
 import hearth.fp.DirectStyle
+import hearth.fp.DirectStyle.runSafe
 import hearth.fp.effect.*
 import hearth.std.*
 import pipez.{Path, PipeDerivation, PipeDerivationConfig}
@@ -17,7 +18,7 @@ trait PipezMacrosImpl
 
   type Pipe[_, _]
 
-  implicit def typeOfAny: Type[Any]
+  implicit lazy val typeOfAny: Type[Any] = Type.of[Any]
   implicit def PipeCtor: Type.Ctor2[Pipe]
 
   def pipeType[I: Type, O: Type]: Type[Pipe[I, O]] = PipeCtor.apply[I, O]
@@ -40,6 +41,48 @@ trait PipezMacrosImpl
     * that equates its abstract `Context`/`Result` members with the carried `Ctx`/`Res`.
     */
   def pdAux: Expr[PipeDerivation.Aux[Pipe, Ctx, Res]]
+
+  /** The type member `name` (`Context` or `Result`) of the user's `PipeDerivation` instance, as seen from its type.
+    *
+    * The implicit argument is typed as `PipeDerivation[Pipe]` when it was found through a method returning that type;
+    * then the members are read from the type of the instance that implicit search finds for it.
+    */
+  final protected def pipeDerivationTypeMember(pd: Expr[PipeDerivation[Pipe]], name: String): UntypedType = {
+    def instanceType(instance: UntypedExpr): UntypedType = instance.as_??.Underlying.asUntyped
+    val declared = pd.asUntyped.as_??
+    import declared.Underlying as Declared
+    val instanceTypes = instanceType(pd.asUntyped) :: Expr
+      .summoning[Declared]
+      .resolveAsOption
+      .toList
+      .map(found => instanceType(found.asUntyped))
+    instanceTypes.reverse.iterator
+      .flatMap(instanceType => UntypedType.typeMember(instanceType, name))
+      .nextOption()
+      .getOrElse(
+        Environment.reportErrorAndAbort(
+          s"Cannot read type $name of ${declared.Underlying.prettyPrint}: it is abstract, use PipeDerivation.Aux"
+        )
+      )
+  }
+
+  /** Types the user's instance against `Aux[Pipe, Ctx, Res]` once `Ctx`/`Res` evidence is known. */
+  final protected def castToAux(pd: Expr[PipeDerivation[Pipe]]): Expr[PipeDerivation.Aux[Pipe, Ctx, Res]] =
+    genAux[Pipe, Ctx, Res](pd, PipeCtor, resultCtor, ctxType)
+
+  private def genAux[P2[_, _], C2, R2[_]](
+      pd: Expr[PipeDerivation[P2]],
+      pipeCtor: Type.Ctor2[P2],
+      resCtor: Type.Ctor1[R2],
+      ctxTpe: Type[C2]
+  ): Expr[PipeDerivation.Aux[P2, C2, R2]] = {
+    implicit val pc: Type.Ctor2[P2] = pipeCtor
+    implicit val rc: Type.Ctor1[R2] = resCtor
+    implicit val ct: Type[C2] = ctxTpe
+    implicit val pdT: Type[PipeDerivation[P2]] = Type.of[PipeDerivation[P2]]
+    implicit val auxT: Type[PipeDerivation.Aux[P2, C2, R2]] = Type.of[PipeDerivation.Aux[P2, C2, R2]]
+    Expr.quote(Expr.splice(pd).asInstanceOf[PipeDerivation.Aux[P2, C2, R2]])
+  }
 
   /** Everything the shared, generic codegen needs. `Pipe`/`Ctx`/`Res` are inferred from this value at each call site,
     * so inside the `gen*` helpers they are *method* type parameters — which the cross-quotes plugin resolves from
@@ -172,14 +215,16 @@ trait PipezMacrosImpl
     LambdaBuilder.of2[Array[Any], Unit]().buildWith[Out] { case (arrE, _) =>
       // Construct in `beanFields` order so each setter reads its OWN array slot — keying by the setter's parameter name
       // would collapse, since `var` setters often share a synthesized param name (e.g. `x$1`).
-      DirectStyle[ValDefs].scoped { runSafe =>
-        val beanRef: Expr[Out] = runSafe(ValDefs.createVal[Out](callConstructor[Out](defaultConstructor, Map.empty)))
-        val setterCalls: List[Expr[Unit]] = beanFields.zipWithIndex.map { case ((fieldType, setter), i) =>
-          import fieldType.Underlying as Fi
-          callSetter[Out](beanRef, setter, arrayGet[Fi](arrE, i).as_??)
+      DirectStyle
+        .scope[ValDefs] {
+          val beanRef: Expr[Out] = runSafe(ValDefs.createVal[Out](callConstructor[Out](defaultConstructor, Map.empty)))
+          val setterCalls: List[Expr[Unit]] = beanFields.zipWithIndex.map { case ((fieldType, setter), i) =>
+            import fieldType.Underlying as Fi
+            callSetter[Out](beanRef, setter, arrayGet[Fi](arrE, i).as_??)
+          }
+          setterCalls.foldRight(beanRef)((call, acc) => Expr.quote { Expr.splice(call); Expr.splice(acc) })
         }
-        setterCalls.foldRight(beanRef)((call, acc) => Expr.quote { Expr.splice(call); Expr.splice(acc) })
-      }.close
+        .close
     }
   }
 
@@ -207,8 +252,6 @@ trait PipezMacrosImpl
       case Right(e)  => e.value.asInstanceOf[Expr[A]]
       case Left(err) => throw new RuntimeException(s"Cannot construct ${Type[A].prettyPrint}: $err")
     }
-
-  def postProcessResult[A: Type](expr: Expr[A]): Expr[A] = expr
 
   // ---- Settings ----
 
@@ -306,7 +349,7 @@ trait PipezMacrosImpl
     for {
       _ <- Log.info(s"Forward-declaring helper for Pipe[${Type[In].prettyPrint}, ${Type[Out].prettyPrint}]")
       _ <- cache.forwardDeclare(key, defBuilder)
-      _ <- MIO.scoped { runSafe =>
+      _ <- MIO.scope {
         runSafe(cache.buildCachedWith(key, defBuilder) { case (_, (inExpr, ctxExpr)) =>
           runSafe(body(inExpr, ctxExpr))
         })
@@ -405,7 +448,15 @@ trait PipezMacrosImpl
 
   // ---- Summoning helpers ----
 
-  protected def ignoredImplicitMethods: Seq[UntypedMethod] = Seq.empty
+  // The derivation must not summon the companion's own `derive`/`deriveAutomatic` macros: that would expand this macro
+  // again for the very same types instead of falling back to derivation by rules.
+  protected lazy val ignoredImplicitMethods: Seq[UntypedMethod] =
+    pipeType[Any, Any].companionObject.toList.flatMap { companion =>
+      import companion.Underlying as Companion
+      Type[Companion].unsortedMethods.collect {
+        case m if m.name == "deriveAutomatic" || m.name == "derive" => m.asUntyped
+      }
+    }
 
   def summonPipe[In: Type, Out: Type]: Option[Expr[Pipe[In, Out]]] = {
     @nowarn("msg=unused") implicit val PipeIO: Type[Pipe[In, Out]] = pipeType[In, Out]
@@ -480,7 +531,7 @@ trait PipezMacrosImpl
           _ <- Environment.loadStandardExtensions().toMIO(allowFailures = true)
           result <- deriveResultRecursively[In, Out]
           cacheState <- cache.get
-        } yield postProcessResult(cacheState.toValDefs.use(_ => result))
+        } yield cacheState.toValDefs.use(_ => result)
       }
       .runToExprOrFail(
         "PipeDerivation.derive",
